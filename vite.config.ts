@@ -6,16 +6,16 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 
-// On Vercel, build a Nitro/Vercel output bundle.
-// Locally / in Lovable, keep the Lovable config so the preview keeps working.
-const isVercel = !!process.env.VERCEL;
+const isVercel = Boolean(process.env.VERCEL);
 
 export default isVercel
   ? defineViteConfig({
       plugins: [
         tailwindcss(),
         tsConfigPaths({ projects: ["./tsconfig.json"] }),
-        tanstackStart(),
+        tanstackStart({
+          target: "vercel",
+        }),
         nitro({ preset: "vercel" }),
         viteReact(),
       ],
