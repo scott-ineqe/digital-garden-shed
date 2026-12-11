@@ -60,11 +60,34 @@ function formatSize(bytes: number) {
   return `${n.toFixed(1)} ${units[i]}`;
 }
 
-function getKind(type: string) {
-  if (type.startsWith("image/svg")) return { label: "SVG", icon: FileCode };
-  if (type.startsWith("image/")) return { label: "Image", icon: FileImage };
-  if (type.startsWith("audio/")) return { label: "Audio", icon: FileAudio };
-  if (type.startsWith("video/")) return { label: "Video", icon: FileVideo };
+const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|bmp)(\?|$)/i;
+const SVG_EXT_RE = /\.svg(\?|$)/i;
+
+function checkIsSvg(asset: Pick<Asset, "file_type" | "name" | "file_url">) {
+  const t = (asset.file_type || "").toLowerCase();
+  return (
+    t.includes("svg") ||
+    SVG_EXT_RE.test(asset.name) ||
+    SVG_EXT_RE.test(asset.file_url)
+  );
+}
+
+function checkIsRasterImage(asset: Pick<Asset, "file_type" | "name" | "file_url">) {
+  const t = (asset.file_type || "").toLowerCase();
+  return (
+    t.startsWith("image/") ||
+    ["jpg", "jpeg", "png", "gif", "webp", "image"].includes(t) ||
+    IMAGE_EXT_RE.test(asset.name) ||
+    IMAGE_EXT_RE.test(asset.file_url)
+  );
+}
+
+function getKind(asset: Asset) {
+  const t = (asset.file_type || "").toLowerCase();
+  if (checkIsSvg(asset)) return { label: "SVG", icon: FileCode };
+  if (checkIsRasterImage(asset)) return { label: "Image", icon: FileImage };
+  if (t.startsWith("audio/")) return { label: "Audio", icon: FileAudio };
+  if (t.startsWith("video/")) return { label: "Video", icon: FileVideo };
   return { label: "File", icon: FileImage };
 }
 
@@ -107,14 +130,12 @@ export function AssetCard({
   projects: ProjectOption[];
   onChanged?: () => void;
 }) {
-  const kind = getKind(asset.file_type);
+  const kind = getKind(asset);
   const Icon = kind.icon;
-  const isSvg =
-    asset.file_type.startsWith("image/svg") ||
-    asset.name.toLowerCase().endsWith(".svg");
-  const isImage = asset.file_type.startsWith("image/") || isSvg;
-  const isAudio = asset.file_type.startsWith("audio/");
-  const isVideo = asset.file_type.startsWith("video/");
+  const isSvg = checkIsSvg(asset);
+  const isImage = isSvg || checkIsRasterImage(asset);
+  const isAudio = (asset.file_type || "").toLowerCase().startsWith("audio/");
+  const isVideo = (asset.file_type || "").toLowerCase().startsWith("video/");
   const canCopy = isImage;
 
   const [busy, setBusy] = useState(false);
