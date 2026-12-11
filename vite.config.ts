@@ -13,10 +13,8 @@ export default isVercel
       plugins: [
         tailwindcss(),
         tsConfigPaths({ projects: ["./tsconfig.json"] }),
-        tanstackStart({
-          target: "vercel",
-        }),
         nitro({ preset: "vercel" }),
+        tanstackStart(),
         viteReact(),
       ],
     })
