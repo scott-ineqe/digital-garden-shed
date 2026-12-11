@@ -1,13 +1,27 @@
 // vite.config.ts
-import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { defineConfig } from "vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { nitro } from "nitro/vite";
+import viteReact from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import tsconfigPaths from "vite-tsconfig-paths";
 
 export default defineConfig({
-  nitro: {
-    preset: "vercel",
-  },
-  tanstackStart: {
-    server: {
-      entry: "./entry.server.tsx", // Resolves relative to src/ (use "./src/entry.server.tsx" if root-relative in your version)
-    },
-  },
+  plugins: [
+    tsconfigPaths(),
+    tailwindcss(),
+    tanstackStart({
+      srcDirectory: "src",
+      client: {
+        entry: "./entry.client.tsx",
+      },
+      server: {
+        entry: "./entry.server.tsx",
+      },
+    }),
+    nitro({
+      preset: "vercel",
+    }),
+    viteReact(),
+  ],
 });
