@@ -1,4 +1,17 @@
-import { Download, FileImage, FileAudio, FileVideo, FileCode, MoreHorizontal, Check, FolderInput, Eye, X, Trash2 } from "lucide-react";
+import {
+  Download,
+  Copy,
+  FileImage,
+  FileAudio,
+  FileVideo,
+  FileCode,
+  MoreHorizontal,
+  Check,
+  FolderInput,
+  Eye,
+  X,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -55,6 +68,36 @@ function getKind(type: string) {
   return { label: "File", icon: FileImage };
 }
 
+async function blobToPng(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob;
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Failed to decode image"));
+      el.src = objectUrl;
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable");
+    ctx.drawImage(img, 0, 0);
+
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((pngBlob) => {
+        if (pngBlob) resolve(pngBlob);
+        else reject(new Error("Failed to convert image to PNG"));
+      }, "image/png");
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function AssetCard({
   asset,
   projects,
@@ -66,12 +109,81 @@ export function AssetCard({
 }) {
   const kind = getKind(asset.file_type);
   const Icon = kind.icon;
-  const isImage = asset.file_type.startsWith("image/");
+  const isSvg =
+    asset.file_type.startsWith("image/svg") ||
+    asset.name.toLowerCase().endsWith(".svg");
+  const isImage = asset.file_type.startsWith("image/") || isSvg;
   const isAudio = asset.file_type.startsWith("audio/");
   const isVideo = asset.file_type.startsWith("video/");
+  const canCopy = isImage;
+
   const [busy, setBusy] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const markCopied = (message: string) => {
+    setCopied(true);
+    toast.success(message);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopy = async () => {
+    if (!navigator.clipboard) {
+      toast.error("Clipboard access is not supported in this browser");
+      return;
+    }
+
+    setCopying(true);
+    try {
+      if (isSvg) {
+        const svgTextPromise = fetch(asset.file_url).then(async (res) => {
+          if (!res.ok) throw new Error("Failed to fetch SVG");
+          return (await res.text()).trim();
+        });
+
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/plain": svgTextPromise.then(
+                (text) => new Blob([text], { type: "text/plain" })
+              ),
+            }),
+          ]);
+        } catch {
+          const svgText = await svgTextPromise;
+          await navigator.clipboard.writeText(svgText);
+        }
+
+        markCopied("SVG copied — paste directly into Illustrator");
+      } else {
+        const pngBlobPromise = fetch(asset.file_url).then(async (res) => {
+          if (!res.ok) throw new Error("Failed to fetch image");
+          const blob = await res.blob();
+          return blobToPng(blob);
+        });
+
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({ "image/png": pngBlobPromise }),
+          ]);
+        } catch {
+          const pngBlob = await pngBlobPromise;
+          await navigator.clipboard.write([
+            new ClipboardItem({ "image/png": pngBlob }),
+          ]);
+        }
+
+        markCopied("Image copied to clipboard");
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Could not copy asset to clipboard");
+    } finally {
+      setCopying(false);
+    }
+  };
 
   const handleDelete = async () => {
     setBusy(true);
@@ -193,9 +305,21 @@ export function AssetCard({
           <div className="flex items-center justify-between px-5 py-3 border-b border-glass-border">
             <div className="min-w-0">
               <p className="font-medium truncate">{asset.name}</p>
-              <p className="text-xs text-muted-foreground">{kind.label} · {formatSize(asset.size)}</p>
+              <p className="text-xs text-muted-foreground">
+                {kind.label} · {formatSize(asset.size)}
+              </p>
             </div>
             <div className="flex items-center gap-2">
+              {canCopy && (
+                <button
+                  onClick={handleCopy}
+                  disabled={copying}
+                  className="flex items-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition px-3 py-1.5 text-sm disabled:opacity-50"
+                >
+                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              )}
               <button
                 onClick={handleDownload}
                 className="flex items-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition px-3 py-1.5 text-sm"
@@ -230,10 +354,21 @@ export function AssetCard({
           </div>
         </DialogContent>
       </Dialog>
+
       <div className="p-4">
         <h3 className="font-medium truncate">{asset.name}</h3>
         <p className="text-xs text-muted-foreground mt-1">{formatSize(asset.size)}</p>
         <div className="mt-3 flex gap-2">
+          {canCopy && (
+            <button
+              onClick={handleCopy}
+              disabled={copying}
+              className="flex-1 flex items-center justify-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition-all py-2 text-sm font-medium disabled:opacity-50"
+            >
+              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          )}
           <button
             onClick={handleDownload}
             className="flex-1 flex items-center justify-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition-all py-2 text-sm font-medium"
@@ -251,6 +386,7 @@ export function AssetCard({
           </button>
         </div>
       </div>
+
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent className="glass-strong border-glass-border">
           <AlertDialogHeader>
@@ -262,7 +398,10 @@ export function AssetCard({
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={(e) => { e.preventDefault(); handleDelete(); }}
+              onClick={(e) => {
+                e.preventDefault();
+                handleDelete();
+              }}
               disabled={busy}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
