@@ -1,7 +1,7 @@
 import { HeadContent, Link, Scripts, createFileRoute, createRootRoute, createRouter, lazyRouteComponent } from "../_libs/@tanstack/react-router+[2...].mjs";
 import { Outlet, useRouter } from "../_libs/@tanstack/react-router+[...].mjs";
 import { require_jsx_runtime } from "../_libs/react2.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/router-mtUEVm7O.js
+// node_modules/.nitro/vite/services/ssr/assets/router-Dcu7LQ3m.js
 var import_jsx_runtime = require_jsx_runtime();
 var styles_default = "/assets/styles-C31xeS84.css";
 function NotFoundComponent() {
@@ -106,7 +106,7 @@ function RootShell({ children }) {
 function RootComponent() {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Outlet, {});
 }
-var $$splitComponentImporter = () => import("./routes-BkfsxYBa.mjs");
+var $$splitComponentImporter = () => import("./routes-sZ0eT9KC.mjs");
 var rootRouteChildren = { IndexRoute: createFileRoute("/")({
 	head: () => ({ meta: [{ title: "Vault — Liquid asset library" }, {
 		name: "description",

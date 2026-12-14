@@ -11,7 +11,7 @@ import { Slot } from "../_libs/radix-ui__react-slot.mjs";
 import { CheckboxItem2, Content2 as Content2$1, Item2, ItemIndicator2, Label2, Portal2 as Portal2$1, RadioItem2, Root2 as Root2$1, Separator2, SubContent2, SubTrigger2, Trigger } from "../_libs/@radix-ui/react-dropdown-menu+[...].mjs";
 import { CSS, DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "../_libs/@dnd-kit/core+[...].mjs";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "../_libs/dnd-kit__sortable.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/routes-BkfsxYBa.js
+// node_modules/.nitro/vite/services/ssr/assets/routes-sZ0eT9KC.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function createSupabaseClient() {
@@ -238,20 +238,37 @@ function formatSize(bytes) {
 	}
 	return `${n.toFixed(1)} ${units[i]}`;
 }
-function getKind(type) {
-	if (type.startsWith("image/svg")) return {
+var IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|bmp)(\?|$)/i;
+var SVG_EXT_RE = /\.svg(\?|$)/i;
+function checkIsSvg(asset) {
+	return (asset.file_type || "").toLowerCase().includes("svg") || SVG_EXT_RE.test(asset.name) || SVG_EXT_RE.test(asset.file_url);
+}
+function checkIsRasterImage(asset) {
+	const t = (asset.file_type || "").toLowerCase();
+	return t.startsWith("image/") || [
+		"jpg",
+		"jpeg",
+		"png",
+		"gif",
+		"webp",
+		"image"
+	].includes(t) || IMAGE_EXT_RE.test(asset.name) || IMAGE_EXT_RE.test(asset.file_url);
+}
+function getKind(asset) {
+	const t = (asset.file_type || "").toLowerCase();
+	if (checkIsSvg(asset)) return {
 		label: "SVG",
 		icon: FileCode
 	};
-	if (type.startsWith("image/")) return {
+	if (checkIsRasterImage(asset)) return {
 		label: "Image",
 		icon: FileImage
 	};
-	if (type.startsWith("audio/")) return {
+	if (t.startsWith("audio/")) return {
 		label: "Audio",
 		icon: FileHeadphone
 	};
-	if (type.startsWith("video/")) return {
+	if (t.startsWith("video/")) return {
 		label: "Video",
 		icon: FilePlay
 	};
@@ -260,15 +277,89 @@ function getKind(type) {
 		icon: FileImage
 	};
 }
+async function blobToPng(blob) {
+	if (blob.type === "image/png") return blob;
+	const objectUrl = URL.createObjectURL(blob);
+	try {
+		const img = await new Promise((resolve, reject) => {
+			const el = new Image();
+			el.onload = () => resolve(el);
+			el.onerror = () => reject(/* @__PURE__ */ new Error("Failed to decode image"));
+			el.src = objectUrl;
+		});
+		const canvas = document.createElement("canvas");
+		canvas.width = img.naturalWidth;
+		canvas.height = img.naturalHeight;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) throw new Error("Canvas context unavailable");
+		ctx.drawImage(img, 0, 0);
+		return await new Promise((resolve, reject) => {
+			canvas.toBlob((pngBlob) => {
+				if (pngBlob) resolve(pngBlob);
+				else reject(/* @__PURE__ */ new Error("Failed to convert image to PNG"));
+			}, "image/png");
+		});
+	} finally {
+		URL.revokeObjectURL(objectUrl);
+	}
+}
 function AssetCard({ asset, projects, onChanged }) {
-	const kind = getKind(asset.file_type);
+	const kind = getKind(asset);
 	const Icon = kind.icon;
-	const isImage = asset.file_type.startsWith("image/");
-	const isAudio = asset.file_type.startsWith("audio/");
-	const isVideo = asset.file_type.startsWith("video/");
+	const isSvg = checkIsSvg(asset);
+	const isImage = isSvg || checkIsRasterImage(asset);
+	const isAudio = (asset.file_type || "").toLowerCase().startsWith("audio/");
+	const isVideo = (asset.file_type || "").toLowerCase().startsWith("video/");
+	const canCopy = isImage;
 	const [busy, setBusy] = (0, import_react.useState)(false);
+	const [copying, setCopying] = (0, import_react.useState)(false);
+	const [copied, setCopied] = (0, import_react.useState)(false);
 	const [previewOpen, setPreviewOpen] = (0, import_react.useState)(false);
 	const [confirmOpen, setConfirmOpen] = (0, import_react.useState)(false);
+	const markCopied = (message) => {
+		setCopied(true);
+		toast.success(message);
+		setTimeout(() => setCopied(false), 2e3);
+	};
+	const handleCopy = async () => {
+		if (!navigator.clipboard) {
+			toast.error("Clipboard access is not supported in this browser");
+			return;
+		}
+		setCopying(true);
+		try {
+			if (isSvg) {
+				const svgTextPromise = fetch(asset.file_url).then(async (res) => {
+					if (!res.ok) throw new Error("Failed to fetch SVG");
+					return (await res.text()).trim();
+				});
+				try {
+					await navigator.clipboard.write([new ClipboardItem({ "text/plain": svgTextPromise.then((text) => new Blob([text], { type: "text/plain" })) })]);
+				} catch {
+					const svgText = await svgTextPromise;
+					await navigator.clipboard.writeText(svgText);
+				}
+				markCopied("SVG copied — paste directly into Illustrator");
+			} else {
+				const pngBlobPromise = fetch(asset.file_url).then(async (res) => {
+					if (!res.ok) throw new Error("Failed to fetch image");
+					return blobToPng(await res.blob());
+				});
+				try {
+					await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlobPromise })]);
+				} catch {
+					const pngBlob = await pngBlobPromise;
+					await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+				}
+				markCopied("Image copied to clipboard");
+			}
+		} catch (err) {
+			console.error(err);
+			toast.error("Could not copy asset to clipboard");
+		} finally {
+			setCopying(false);
+		}
+	};
 	const handleDelete = async () => {
 		setBusy(true);
 		if (asset.storage_path) await supabase.storage.from("assets").remove([asset.storage_path]);
@@ -410,16 +501,25 @@ function AssetCard({ asset, projects, onChanged }) {
 								})]
 							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-									onClick: handleDownload,
-									className: "flex items-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition px-3 py-1.5 text-sm",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-4 h-4" }), " Download"]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									onClick: () => setPreviewOpen(false),
-									className: "w-8 h-8 rounded-full glass-strong flex items-center justify-center hover:bg-aurora hover:text-primary-foreground transition",
-									"aria-label": "Close preview",
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
-								})]
+								children: [
+									canCopy && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										onClick: handleCopy,
+										disabled: copying,
+										className: "flex items-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition px-3 py-1.5 text-sm disabled:opacity-50",
+										children: [copied ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-4 h-4" }), copied ? "Copied" : "Copy"]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										onClick: handleDownload,
+										className: "flex items-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition px-3 py-1.5 text-sm",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-4 h-4" }), " Download"]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										onClick: () => setPreviewOpen(false),
+										className: "w-8 h-8 rounded-full glass-strong flex items-center justify-center hover:bg-aurora hover:text-primary-foreground transition",
+										"aria-label": "Close preview",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+									})
+								]
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -465,17 +565,26 @@ function AssetCard({ asset, projects, onChanged }) {
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "mt-3 flex gap-2",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							onClick: handleDownload,
-							className: "flex-1 flex items-center justify-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition-all py-2 text-sm font-medium",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-4 h-4" }), "Download"]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							onClick: () => setConfirmOpen(true),
-							disabled: busy,
-							"aria-label": "Delete asset",
-							className: "flex items-center justify-center rounded-xl glass-strong hover:bg-destructive hover:text-destructive-foreground transition-all px-3 py-2 text-sm font-medium disabled:opacity-50",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
-						})]
+						children: [
+							canCopy && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								onClick: handleCopy,
+								disabled: copying,
+								className: "flex-1 flex items-center justify-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition-all py-2 text-sm font-medium disabled:opacity-50",
+								children: [copied ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-4 h-4" }), copied ? "Copied" : "Copy"]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								onClick: handleDownload,
+								className: "flex-1 flex items-center justify-center gap-2 rounded-xl glass-strong hover:bg-aurora hover:text-primary-foreground transition-all py-2 text-sm font-medium",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "w-4 h-4" }), "Download"]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								onClick: () => setConfirmOpen(true),
+								disabled: busy,
+								"aria-label": "Delete asset",
+								className: "flex items-center justify-center rounded-xl glass-strong hover:bg-destructive hover:text-destructive-foreground transition-all px-3 py-2 text-sm font-medium disabled:opacity-50",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
+							})
+						]
 					})
 				]
 			}),
